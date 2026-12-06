@@ -1,6 +1,6 @@
 // Service Worker: App-Dateien offline verfügbar machen.
 // Strategie: aus dem Cache liefern und im Hintergrund aktualisieren (neue Version beim nächsten Start).
-const CACHE = 'good-habits-v1';
+const CACHE = 'good-habits-v2';
 const APP_FILES = [
   './',
   'index.html',
