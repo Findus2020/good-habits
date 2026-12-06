@@ -11,7 +11,9 @@ const PAGE = 1000;
 export const cloudEnabled = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 
 let supabase = null;
-let state = { habits: [], checks: {} }; // checks: "habitId|YYYY-MM-DD" -> true
+// checks: "habitId|YYYY-MM-DD" -> 'done' | 'failed'  (kein Eintrag = offen)
+// In Supabase: Zeile mit done=true = erledigt, done=false = fehlgeschlagen, keine Zeile = offen.
+let state = { habits: [], checks: {} };
 let queue = [];
 let user = null;
 let syncStatus = cloudEnabled ? 'idle' : 'local'; // local | idle | syncing | offline | error
@@ -25,7 +27,15 @@ function load() {
   try {
     const s = JSON.parse(localStorage.getItem(LS_STATE) || 'null');
     if (s && Array.isArray(s.habits)) state = { habits: s.habits, checks: s.checks || {} };
+    // Altes Format (true = erledigt) umwandeln
+    for (const k of Object.keys(state.checks)) if (state.checks[k] === true) state.checks[k] = 'done';
     queue = JSON.parse(localStorage.getItem(LS_QUEUE) || '[]');
+    // Alte Warteschlangen-Einträge: done=false bedeutete "Haken entfernt" → jetzt Löschen
+    queue = queue.map((it) =>
+      it.table === 'checks' && it.op === 'upsert' && !it.v && it.row.done === false
+        ? { table: 'checks', op: 'delete', v: 2, row: { habit_id: it.row.habit_id, day: it.row.day } }
+        : it
+    );
   } catch {
     queue = [];
   }
@@ -52,8 +62,13 @@ export function getHabits({ includeArchived = true } = {}) {
   return includeArchived ? list : list.filter((h) => !h.archived_date);
 }
 
+/** 'done' | 'failed' | null */
+export function getStatus(habitId, day) {
+  return state.checks[ck(habitId, day)] || null;
+}
+
 export function isDone(habitId, day) {
-  return state.checks[ck(habitId, day)] === true;
+  return state.checks[ck(habitId, day)] === 'done';
 }
 
 export function getUser() {
@@ -69,8 +84,8 @@ export function getSyncInfo() {
 function applyLocal(item) {
   if (item.table === 'checks') {
     const k = ck(item.row.habit_id, item.row.day);
-    if (item.row.done) state.checks[k] = true;
-    else delete state.checks[k];
+    if (item.op === 'delete') delete state.checks[k];
+    else state.checks[k] = item.row.done ? 'done' : 'failed';
   } else if (item.table === 'habits') {
     if (item.op === 'delete') {
       state.habits = state.habits.filter((h) => h.id !== item.id);
@@ -95,8 +110,13 @@ function mutate(items) {
 
 // ---------- Schreiben ----------
 
-export function setDone(habitId, day, done) {
-  mutate([{ table: 'checks', op: 'upsert', row: { habit_id: habitId, day, done, updated_at: now() } }]);
+/** status: 'done' | 'failed' | null (offen) */
+export function setCheck(habitId, day, status) {
+  if (status) {
+    mutate([{ table: 'checks', op: 'upsert', v: 2, row: { habit_id: habitId, day, done: status === 'done', updated_at: now() } }]);
+  } else {
+    mutate([{ table: 'checks', op: 'delete', v: 2, row: { habit_id: habitId, day } }]);
+  }
 }
 
 export function addHabit(name, startDate = todayKey()) {
@@ -137,9 +157,9 @@ export function moveHabit(id, direction) {
 export function exportData() {
   const checks = Object.keys(state.checks).map((k) => {
     const [habit_id, day] = k.split('|');
-    return { habit_id, day };
+    return { habit_id, day, status: state.checks[k] };
   });
-  return { app: 'good-habits', version: 1, exported_at: now(), habits: getHabits(), checks };
+  return { app: 'good-habits', version: 2, exported_at: now(), habits: getHabits(), checks };
 }
 
 export function importData(data) {
@@ -160,7 +180,8 @@ export function importData(data) {
     });
   }
   for (const c of data.checks || []) {
-    items.push({ table: 'checks', op: 'upsert', row: { habit_id: c.habit_id, day: c.day, done: true, updated_at: now() } });
+    const done = (c.status || 'done') === 'done';
+    items.push({ table: 'checks', op: 'upsert', v: 2, row: { habit_id: c.habit_id, day: c.day, done, updated_at: now() } });
   }
   mutate(items);
   return { habits: data.habits.length, checks: (data.checks || []).length };
@@ -178,6 +199,9 @@ function setStatus(s) {
 async function sendItem(item) {
   if (item.table === 'habits' && item.op === 'delete') {
     return supabase.from('habits').delete().eq('id', item.id);
+  }
+  if (item.table === 'checks' && item.op === 'delete') {
+    return supabase.from('checks').delete().eq('habit_id', item.row.habit_id).eq('day', item.row.day);
   }
   return supabase.from(item.table).upsert(item.row);
 }
@@ -239,7 +263,7 @@ export async function sync() {
       fetchAll('checks', 'habit_id,day,done'),
     ]);
     const next = { habits, checks: {} };
-    for (const c of checks) if (c.done) next.checks[ck(c.habit_id, c.day)] = true;
+    for (const c of checks) next.checks[ck(c.habit_id, c.day)] = c.done ? 'done' : 'failed';
     state = next;
     for (const item of queue) applyLocal(item); // inzwischen entstandene Änderungen behalten
     save();

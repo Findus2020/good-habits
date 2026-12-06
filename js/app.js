@@ -27,7 +27,7 @@ const fmtXp = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : '±0');
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 
 function game() {
-  return compute(store.getHabits(), store.isDone, todayKey());
+  return compute(store.getHabits(), store.getStatus, todayKey());
 }
 
 const ICONS = {
@@ -36,6 +36,7 @@ const ICONS = {
   badges: '<path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/>',
   settings: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
   left: '<path d="M15 5l-7 7 7 7"/>',
   right: '<path d="M9 5l7 7-7 7"/>',
   up: '<path d="M6 15l6-6 6 6"/>',
@@ -146,19 +147,23 @@ function renderToday(g) {
   } else {
     list = `<ul class="habit-list">${habits
       .map((h) => {
-        const done = store.isDone(h.id, day);
-        const missed = !done && day < today;
+        const status = store.getStatus(h.id, day);
+        const done = status === 'done';
+        const failed = status === 'failed';
+        const missed = !status && day < today;
         const streak = g.perHabit[h.id]?.current || 0;
         let meta = '';
-        if (missed) meta = `<span class="tag miss">verpasst · ${fmtXp(XP_MISSED)}</span>`;
+        if (failed) meta = `<span class="tag miss">${fmtXp(XP_MISSED)} XP</span>`;
+        else if (missed) meta = `<span class="tag miss">verpasst · ${fmtXp(XP_MISSED)}</span>`;
         else if (isToday && streak > 0) meta = `<span class="tag streak">🔥 ${streak}</span>`;
         return `
-          <li>
-            <button class="habit ${done ? 'done' : ''} ${missed ? 'missed' : ''}" data-act="toggle" data-id="${h.id}" aria-pressed="${done}">
-              <span class="check">${icon('check')}</span>
+          <li class="habit-row">
+            <button class="habit ${done ? 'done' : ''} ${failed ? 'failed' : ''} ${missed ? 'missed' : ''}" data-act="toggle" data-id="${h.id}" aria-pressed="${done}">
+              <span class="check">${icon(failed ? 'x' : 'check')}</span>
               <span class="habit-name">${esc(h.name)}</span>
               ${meta}
             </button>
+            <button class="fail-btn ${failed ? 'active' : ''}" data-act="fail" data-id="${h.id}" aria-pressed="${failed}" aria-label="${esc(h.name)}: nicht geschafft" title="Nicht geschafft">${icon('x')}</button>
           </li>`;
       })
       .join('')}</ul>`;
@@ -258,7 +263,9 @@ function renderHabitStats(g, h) {
     let cls = 'na';
     let label = 'nicht aktiv';
     if (isActive(h, day)) {
-      if (store.isDone(h.id, day)) { cls = 'ok'; label = 'erledigt'; }
+      const st = store.getStatus(h.id, day);
+      if (st === 'done') { cls = 'ok'; label = 'erledigt'; }
+      else if (st === 'failed') { cls = 'miss'; label = 'nicht geschafft'; }
       else if (day < today) { cls = 'miss'; label = 'verpasst'; }
       else { cls = 'open'; label = 'offen'; }
     }
@@ -296,7 +303,7 @@ function renderStats(g) {
       ${habits.map((h) => renderHabitStats(g, h)).join('')}
       <div class="strip-legend muted small">
         <span><span class="strip-cell ok"></span> erledigt</span>
-        <span><span class="strip-cell miss"></span> verpasst</span>
+        <span><span class="strip-cell miss"></span> verpasst / nicht geschafft</span>
         <span><span class="strip-cell open"></span> heute offen</span>
       </div>
     </section>`;
@@ -332,6 +339,7 @@ function renderBadges(g) {
         <li><strong>×1,5</strong> ab 7 Tagen Streak, <strong>×2</strong> ab 30 Tagen</li>
         <li><strong>${fmtXp(XP_PERFECT)} XP</strong> Bonus für einen perfekten Tag</li>
         <li><strong>${fmtXp(XP_MISSED)} XP</strong> für jede Gewohnheit, die um Mitternacht nicht abgehakt ist – auch an Tagen, an denen du gar nicht trackst</li>
+        <li><strong>${fmtXp(XP_MISSED)} XP</strong> sofort, wenn du eine Gewohnheit mit ✗ als „nicht geschafft“ markierst – der Streak endet dann direkt</li>
         <li>Nachträglich abhaken nimmt die Strafe wieder zurück.</li>
       </ul>
     </section>
@@ -491,14 +499,14 @@ function confetti() {
 
 // ---------- Aktionen ----------
 
-function toggle(habitId) {
+function changeStatus(habitId, status) {
   const day = ui.day;
   const before = game();
-  const wasDone = store.isDone(habitId, day);
-  store.setDone(habitId, day, !wasDone);
+  const streakBefore = before.perHabit[habitId]?.current || 0;
+  store.setCheck(habitId, day, status);
   const after = game();
 
-  if (!wasDone && navigator.vibrate) navigator.vibrate(15);
+  if (status === 'done' && navigator.vibrate) navigator.vibrate(15);
 
   const delta = (after.days[day]?.xp ?? 0) - (before.days[day]?.xp ?? 0);
   const becamePerfect = after.days[day]?.perfect && !before.days[day]?.perfect;
@@ -511,6 +519,8 @@ function toggle(habitId) {
   } else if (becamePerfect) {
     confetti();
     toast(`🎉 Perfekter Tag! ${fmtXp(delta)} XP`, 'big');
+  } else if (status === 'failed' && day === todayKey() && streakBefore > 1) {
+    toast(`${fmtXp(delta)} XP · ${streakBefore}-Tage-Streak beendet`, 'neg');
   } else if (delta) {
     toast(`${fmtXp(delta)} XP`, delta < 0 ? 'neg' : '');
   }
@@ -532,13 +542,15 @@ function download(filename, content, type) {
 function exportCsv() {
   const habits = store.getHabits();
   const today = todayKey();
-  const lines = ['Datum;Gewohnheit;Erledigt'];
+  const lines = ['Datum;Gewohnheit;Status'];
+  const label = { done: 'erledigt', failed: 'nicht geschafft' };
   const first = habits.map((h) => h.start_date).sort()[0];
   if (first) {
     for (let day = first; day <= today; day = addDays(day, 1)) {
       for (const h of habits) {
         if (!isActive(h, day)) continue;
-        lines.push(`${day};"${h.name.replace(/"/g, '""')}";${store.isDone(h.id, day) ? 1 : 0}`);
+        const st = store.getStatus(h.id, day);
+        lines.push(`${day};"${h.name.replace(/"/g, '""')}";${st ? label[st] : day < today ? 'verpasst' : 'offen'}`);
       }
     }
   }
@@ -556,7 +568,10 @@ app.addEventListener('click', async (e) => {
       window.scrollTo(0, 0);
       break;
     case 'toggle':
-      toggle(id);
+      changeStatus(id, store.getStatus(id, ui.day) === 'done' ? null : 'done');
+      break;
+    case 'fail':
+      changeStatus(id, store.getStatus(id, ui.day) === 'failed' ? null : 'failed');
       break;
     case 'prev-day':
       ui.day = addDays(ui.day, -1);

@@ -215,6 +215,19 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; col
 .habit.done { background: var(--accent-soft); border-color: transparent; }
 .habit.done .check { background: var(--accent); border-color: var(--accent); color: #fff; animation: pop 0.25s ease; }
 .habit.done .habit-name { color: var(--accent-strong); }
+.habit-row { display: flex; gap: 8px; align-items: stretch; }
+.habit-row .habit { flex: 1; min-width: 0; }
+.fail-btn {
+  width: 52px; flex: none; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+  color: var(--muted); box-shadow: var(--shadow);
+}
+.fail-btn .icon { width: 20px; height: 20px; }
+.fail-btn:active { transform: scale(0.96); }
+.fail-btn.active { background: var(--danger); border-color: var(--danger); color: #fff; }
+.habit.failed { background: var(--danger-soft); border-color: transparent; }
+.habit.failed .check { background: var(--danger); border-color: var(--danger); color: #fff; }
+.habit.failed .habit-name { color: var(--danger); text-decoration: line-through; text-decoration-thickness: 1.5px; }
 .habit.missed { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
 .habit.missed .check { border-color: color-mix(in srgb, var(--danger) 50%, var(--border)); }
 @keyframes pop { 50% { transform: scale(1.2); } }

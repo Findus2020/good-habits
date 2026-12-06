@@ -63,10 +63,10 @@ export function isActive(habit, day) {
 
 /**
  * @param habits  Liste der Gewohnheiten
- * @param isDone  (habitId, day) => boolean
- * @param today   'YYYY-MM-DD'
+ * @param getStatus  (habitId, day) => 'done' | 'failed' | null
+ * @param today      'YYYY-MM-DD'
  */
-export function compute(habits, isDone, today) {
+export function compute(habits, getStatus, today) {
   const perHabit = {};
   const days = {}; // day -> { xp, done, total, missed, perfect }
   const earned = {}; // badgeId -> day
@@ -101,7 +101,10 @@ export function compute(habits, isDone, today) {
 
     for (const h of active) {
       const s = perHabit[h.id];
-      const ok = isDone(h.id, day);
+      const status = getStatus(h.id, day);
+      const ok = status === 'done';
+      // Fehlgeschlagen zählt sofort (auch heute); offen erst, wenn der Tag vorbei ist.
+      const failed = status === 'failed' || (!status && past);
       if (ok) {
         s.current++;
         s.best = Math.max(s.best, s.current);
@@ -109,13 +112,13 @@ export function compute(habits, isDone, today) {
         dayXp += XP_DONE * streakMultiplier(s.current);
         done++;
         totalChecks++;
-      } else if (past) {
+      } else if (failed) {
         s.current = 0;
         dayXp += XP_MISSED;
         missed++;
       }
-      // Quoten: heute zählt nur, wenn schon erledigt
-      const due = past || ok ? 1 : 0;
+      // Quoten: heute zählt nur, wenn schon entschieden
+      const due = past || status ? 1 : 0;
       if (day >= d7) { s.due7 += due; s.done7 += ok ? 1 : 0; }
       if (day >= d30) { s.due30 += due; s.done30 += ok ? 1 : 0; }
 

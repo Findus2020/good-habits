@@ -15,7 +15,7 @@ create table if not exists public.checks (
   habit_id   uuid not null references public.habits(id) on delete cascade,
   day        date not null,
   user_id    uuid not null default auth.uid() references auth.users on delete cascade,
-  done       boolean not null default true,
+  done       boolean not null default true,  -- true = erledigt, false = nicht geschafft; keine Zeile = offen
   updated_at timestamptz not null default now(),
   primary key (habit_id, day)
 );

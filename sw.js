@@ -1,7 +1,7 @@
 // Service Worker: App offline verfügbar machen.
 // App-Dateien: zuerst aus dem Netz (immer aktuell), offline aus dem Cache.
 // Bibliothek vom CDN (versioniert): zuerst aus dem Cache.
-const CACHE = 'good-habits-v3';
+const CACHE = 'good-habits-v4';
 const APP_FILES = [
   './',
   'index.html',
