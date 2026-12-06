@@ -23,6 +23,9 @@ create table if not exists public.checks (
 create index if not exists checks_user_idx on public.checks (user_id);
 create index if not exists habits_user_idx on public.habits (user_id);
 
+-- Angemeldete Nutzer dürfen über die API auf die Tabellen zugreifen (nicht anonyme).
+grant select, insert, update, delete on public.habits, public.checks to authenticated;
+
 -- Jede Person sieht und ändert nur ihre eigenen Daten.
 alter table public.habits enable row level security;
 alter table public.checks enable row level security;
